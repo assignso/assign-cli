@@ -104,3 +104,26 @@ test("safe numeric maximum, exact strings, bytes and fatal UTF-8", async () => {
   await expect(decodeResponse(new Response('"long"'), 2)).rejects.toThrow();
   await expect(decodeResponse(new Response(new Uint8Array([0xff])), 100)).rejects.toThrow();
 });
+
+
+test.each(['{"revision":9007199254740993}', '{"revision":1e30}', '{', '{"x":1e999}'])("unsafe success leaves stdout empty: %s", async body => {
+  const stdout = new PassThrough(), stderr = new PassThrough();
+  let out = "", err = "";
+  stdout.on("data", chunk => { out += chunk; });
+  stderr.on("data", chunk => { err += chunk; });
+  const streams = { stdin: Readable.from([]), stdout, stderr };
+  const code = await runCommand(["read"], streams, undefined, program => {
+    program.command("read").action(async () => {
+      const result = await decodeResponse(new Response(body), 1000);
+      await writeStdout(streams, JSON.stringify(result) + "\n");
+    });
+  });
+  expect(code).toBe(1);
+  expect(out).toBe("");
+  expect(err).toContain("Malformed or unsafe API response");
+});
+
+test("canonical Milestone identity and decimal revision retain wire spelling", async () => {
+  const body = '{"id":"0198ac5e-f9b7-7000-8000-000000000001","revision":"9007199254740993"}';
+  expect(JSON.stringify(await decodeResponse(new Response(body), 1000))).toBe(body);
+});
