@@ -27,8 +27,9 @@ test("atomic replacement preserves the previous Go settings after a failed renam
     await assert.rejects(saveHost(file, "https://next.invalid", async () => { throw new Error("rename failed"); }));
     assert.equal(await readFile(file, "utf8"), original);
     assert.deepEqual(await readdir(directory), ["settings 名.json"]);
-    await saveHost(file, "https://next.invalid/");
-    assert.equal(await loadHost(file), "https://next.invalid");
+    await saveHost(file, "HTTPS://Next.invalid:443/");
+    assert.equal(await loadHost(file), "https://Next.invalid:443");
+    assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { schema: 1, host: "https://Next.invalid:443" });
     if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600);
     await resetHost(file);
     assert.equal(await loadHost(file), undefined);
@@ -42,6 +43,9 @@ test("host selection rejects credentials, unsafe origins and unsupported configu
     "https://fixture.invalid?token=fixture", "https://fixture.invalid#fragment", "https://fixture.invalid\\path"]) {
     assert.throws(() => validateHost(host));
   }
+  assert.equal(validateHost("https://bücher.invalid"), "https://b%C3%BCcher.invalid");
+  assert.equal(validateHost("https://b%C3%BCcher.invalid"), "https://b%C3%BCcher.invalid");
+  assert.throws(() => validateHost("https://%61.invalid"));
   const directory = await mkdtemp(join(tmpdir(), "assign-settings-"));
   const file = join(directory, "settings.json");
   try {

@@ -13,7 +13,7 @@ The ordinary build compiles `src/entry.ts` to `dist/assign` (`assign.exe` on Win
 
 The configuration adapter uses the existing Go schema-1 settings file: `--host` overrides the stored host, then the default applies. `ASSIGN_CONFIG_FILE` changes the settings location, not host precedence. Configuration reads make no remote calls. Unsupported versions and malformed settings fail with exit 2; `config set host` and `config unset host` can repair malformed contents. Invalid explicit hosts fail before a command runs.
 
-The Project context adapter reads and atomically updates the Go schema-1 `projects` map, keyed by HTTPS host, newline and credential-bound Workspace. Updating one selection preserves the other partitions. `ASSIGN_CONTEXT_FILE` overrides its location independently of settings. Default files live under `assign/` in APPDATA on Windows, `~/Library/Application Support` on macOS, or XDG_CONFIG_HOME / `~/.config` on Linux. Paths use native APIs, including drive letters, spaces and Unicode. These adapters accept only host/Workspace/Project inputs; credentials remain in the OS vault. Resource commands must obtain the authorized Workspace before saving a hint; a hint grants no permission.
+The Project context adapter reads and atomically updates the Go schema-1 `projects` map, keyed by HTTPS host, newline and credential-bound Workspace. Host case and explicit ports retain the Go spelling so existing partitions remain addressable. Updating one selection preserves the other partitions. `ASSIGN_CONTEXT_FILE` overrides its location independently of settings. Default files live under `assign/` in APPDATA on Windows, `~/Library/Application Support` on macOS, or XDG_CONFIG_HOME / `~/.config` on Linux. Paths use native APIs, including drive letters, spaces and Unicode. These adapters accept only host/Workspace/Project inputs; credentials remain in the OS vault. Resource commands must obtain the authorized Workspace before saving a hint; a hint grants no permission.
 
 Rollback: stop using the candidate and run the retained Go binary/release from `assignso/assign-cli` with the same `ASSIGN_CONFIG_FILE` and `ASSIGN_CONTEXT_FILE` overrides (or unchanged default directories). No migration or copy is required: settings stay schema 1 and context stays `{schema:1,projects:{"<host>\n<workspace>":"<project>"}}`. The configuration/context adapters never modify the Go binary or credential vault. Do not delete context to roll back. Settings intentionally reject unrelated fields (including tokens); unrelated context partition keys are preserved. Native Windows filesystem/ACL qualification remains owned by the rewrite platform gate; local path-shape tests do not prove native ACL behavior.
 
@@ -56,7 +56,7 @@ ASSIGN_TEST_SDK_SOURCE=/absolute/path/to/pinned-sdk-export bun test fixtures/tra
 
 `src/transport.ts` accepts the public SDK recovery binding at composition time. Use its configuration with the SDK Configuration constructor, call raw operations, and decode with an operation-owned byte limit before validating the complete result and writing output. Cursor traversal remains the SDK's `iteratePages`; pass its signal through each raw request. Wrap the whole request/decode/validation operation with `sdkResult` and the caller's signal. Numeric tokens outside the safe range fail; decimal strings retain their exact spelling. Integer-valued fraction/exponent tokens are conservatively rejected to avoid rounding fractional revisions into integers. Generated model conversion must follow this boundary, never precede it.
 
-The default SDK policy retries reads only. Supply a retry classification only from the canonical operation owner; the SDK retains the original key/body/preconditions. No credential refresh or operation resubmission is implicit. The canonical public major is selected by `/api/v1`; version headers are diagnostic. Canonical `not_acceptable` (406) and `unsupported_media_type` (415) refusals produce exit 2 with empty stdout. No additional capability endpoint or header is invented. Public SDK package/export approval and distribution remain separate from these private candidate checks.
+The default SDK policy retries reads only. Supply a retry classification only from the canonical operation owner; the SDK retains the original key/body/preconditions. No credential refresh or operation resubmission is implicit. The generated routes select `/api/v1`. The two version headers are diagnostic. Canonical representation refusals (`406 not_acceptable` and `415 unsupported_media_type`) preserve exit 2 and empty stdout; callers do not retry with a different representation or route. Public SDK package/export approval and distribution remain separate from these private candidate checks.
 
 ## Private worker registration binding
 
@@ -99,9 +99,11 @@ process. Do not import it into the renderer. It adds no login command, IPC
 route, environment override or plaintext fallback.
 
 The service is `Assign CLI`; the account is the exact host string, unchanged
-from Go. The stored JSON uses schema 1, `access_token`, `refresh_token`, and
-RFC3339 `expires_at`, preserving subsecond text. Workspace binding remains an
-authentication-layer responsibility; this adapter cannot broaden a grant.
+from Go. Writes wrap the schema-1 JSON in the `go-keyring-base64:` format understood
+by the current Go CLI. Reads also accept Go's older `go-keyring-encoded:` hex format
+and raw JSON from early TypeScript candidates. The JSON retains `access_token`,
+`refresh_token`, and RFC3339 `expires_at`, preserving subsecond text.
+Workspace binding remains an authentication-layer responsibility.
 Missing reads produce `not-found`; missing deletes succeed. Corrupt data produces
 `invalid`. Native failures (including locked, denied and unavailable stores)
 produce a fixed `unavailable` error without native messages or causes. Callers
@@ -113,7 +115,8 @@ FFI ABI, dynamic library or package install hook. The installed 1.4.3 Bun types
 expose the exact get/set/delete signatures, and the compiled probe verifies the
 native binding is present. [Bun's official secrets documentation](https://bun.com/docs/runtime/secrets)
 describes macOS Keychain Services, service/name keys and potential first-use
-permission prompts. The API is experimental; retain the exact runtime pin and
+permission prompts. The adapter leaves Bun's unrestricted-access option disabled.
+The API is experimental; retain the exact runtime pin and
 repeat qualification before upgrading. Documentation for newer Bun versions
 does not establish compatibility of a new runtime.
 
@@ -155,7 +158,9 @@ the full platform/process matrix remain unverified by the prepared fixtures.
 `src/credentials-linux.ts` uses the private `native/secret-service.c` libsecret
 transport. Unlike Bun.secrets, it queries the existing Go attributes `service=Assign CLI`
 and `username=<exact host>` without matching a new schema name. Schema-1 JSON and
-host partitions reuse the existing codec. Only the credential-owning process may
+host partitions reuse the existing codec. Reads, writes and deletes use the same
+collection as Go: the login collection if advertised, otherwise the default alias.
+Only the credential-owning process may
 instantiate it. Pass the absolute packaged helper path to
 `nativeLinuxCredentialStore`; do not resolve it through PATH or expose it to the renderer.
 
@@ -164,18 +169,18 @@ The build script compiles `dist/assign-secret-service`; Linux archives/installer
 must include this executable beside the command, owned and writable only by the
 same trusted installer/user as the command. Runtime requires libsecret-1.so.0 and
 its GLib/GIO dependencies, a reachable user D-Bus session bus, an implementation of
-org.freedesktop.secrets (for example GNOME Keyring), and an existing unlocked default
-collection for writes. The helper does not create or unlock collections or prompt.
+org.freedesktop.secrets (for example GNOME Keyring), and an existing unlocked
+login or default collection. The helper does not create or unlock collections.
 No sudo/system-bus substitute is supported. Both binaries must target the package's
 Linux architecture; this build script is native-host only.
 
 The helper receives NUL-delimited fields over stdin, never token arguments. It
 returns fixed exit statuses: 4 absent, 10 missing session service, 11 locked,
 12 denied, 13 otherwise unavailable. Native stderr is discarded; the adapter
-returns only fixed diagnostics. Reads/deletes fail closed for locked matching
-items, writes fail closed for a locked default collection. Missing entries and
-repeated deletion remain distinct from service failure. A racing lock may fail
-with unavailable rather than an interactive unlock. Each helper call has a
+returns only fixed diagnostics. A locked collection or matching item fails closed.
+The helper refuses Secret Service prompts with `denied`, including prompts for
+creating or deleting an item. Missing entries and repeated deletion remain
+distinct from service failure. A racing lock may return `unavailable`. Each helper call has a
 15-second process deadline.
 
 Headless systems often have no session bus/service: installation does not imply
@@ -222,11 +227,17 @@ returns fixed codes: missing read 4, denied 12, other failures 13. The parent
 suppresses native stderr and maps failures to content-free errors. Reads missing
 from the vault use `not-found`; malformed schema uses `invalid`.
 
-Local deterministic fixtures are prepared port evidence only. The explicit
-native selector skips on other hosts. Run the commands above separately on native
-Windows x64 and arm64 with the pinned Bun; record architecture, compiler identity,
-pass/fail/skip counts and helper hash. Cross-compilation or emulation cannot close
-native acceptance. Additional native checks must inspect target, UserName, blob
+Local deterministic fixtures use a prepared transport. The explicit native
+selector skips on non-Windows hosts. Run the commands above separately on native
+Windows x64 and arm64 with the pinned Bun. Record the processor architecture
+from `Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Architecture`
+([x64 is 9 and ARM64 is 12](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-processor#properties))
+and the Bun process architecture from `bun -p process.arch`.
+Both must match the target. Record the Bun revision, compiler identity,
+pass/fail/skip counts and helper hash. Label x64 Bun on ARM64 as emulation.
+The helper has cross-linked to x64 and ARM64 PE binaries with LLVM-MinGW. Native
+MSVC builds and vault execution on both architectures remain outstanding.
+Additional native checks must inspect target, UserName, blob
 bytes and persistence through an independent Go/Win32 reader and verify denied
 access with the actual renderer token. These native receipts are outstanding;
 no installed-package, signing, renderer isolation or migration qualification is
@@ -259,8 +270,9 @@ The SDK binary uses prepared fetch responses, never a provider transport.
 
 Linux and Windows must additionally supply `--deny-network` as a JSON argv array
 whose first element is the absolute approved native wrapper executable. The
-wrapper must deny all descendant network access; IPv4/IPv6 negative controls run
-before any fixture. Windows inputs must resolve to approved `.exe` files; `.cmd`
+wrapper must deny all descendant network access and ensure the fixture process
+exits when the wrapper is terminated. IPv4/IPv6 negative controls run before
+any fixture. Windows inputs must resolve to approved `.exe` files; `.cmd`
 and `.bat` shims fail. No vendor executable is invoked by this packet. Vendor
 sandbox, authentication and coding behavior remain unverified. Installer/launcher
 and shim-to-native resolution cases remain with 1983.

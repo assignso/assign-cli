@@ -14,7 +14,7 @@ test("context paths keep environment overrides separate from settings", () => {
 test("Go context partitions survive reads, updates and failed atomic replacement", async () => {
   const directory = await mkdtemp(join(tmpdir(), "assign-context-"));
   const file = join(directory, "名 Space.json");
-  const a = "https://one.invalid", b = "https://two.invalid";
+  const a = "https://One.invalid:443", b = "https://two.invalid";
   try {
     assert.equal(await loadProject(file, a, "workspace-a"), undefined);
     const original = JSON.stringify({ schema: 1, projects: { [a + "\nworkspace-a"]: "FIRST", [b + "\nworkspace-a"]: "OTHER" } });
@@ -30,7 +30,14 @@ test("Go context partitions survive reads, updates and failed atomic replacement
     assert.equal(await loadProject(file, b, "workspace-a"), "OTHER");
     assert.equal(await loadProject(file, a, "workspace-b"), "SECOND");
     const stored = JSON.parse(await readFile(file, "utf8"));
-    assert.deepEqual(Object.keys(stored).sort(), ["projects", "schema"]);
+    assert.deepEqual(stored, {
+      schema: 1,
+      projects: {
+        [a + "\nworkspace-a"]: "FIRST",
+        [a + "\nworkspace-b"]: "SECOND",
+        [b + "\nworkspace-a"]: "OTHER",
+      },
+    });
     await assert.rejects(saveProject(file, "https://token@one.invalid", "workspace-a", "BAD"));
     await assert.rejects(saveProject(file, a, "workspace\ninjection", "BAD"));
     for (const data of ['{', '{"schema":2,"projects":{}}', '{"schema":1,"projects":null}', '{"schema":1,"projects":{"x":42}}']) {

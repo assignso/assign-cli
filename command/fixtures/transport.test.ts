@@ -8,6 +8,7 @@ const source = process.env.ASSIGN_TEST_SDK_SOURCE;
 if (!source) throw new Error("Set ASSIGN_TEST_SDK_SOURCE to the pinned SDK export");
 const sdk = await import(source + "/src/recovery.ts");
 const { Configuration } = await import(source + "/src/runtime.ts");
+const { ProjectsApi } = await import(source + "/src/apis/ProjectsApi.ts");
 const { TasksApi } = await import(source + "/src/apis/TasksApi.ts");
 const { iteratePages } = await import(source + "/src/pagination.ts");
 const origin = "https://api.example.invalid";
@@ -34,7 +35,7 @@ describe("pinned SDK transport", () => {
   });
   test("rejects cross-origin before credential dispatch and redirects", async () => {
     let calls = 0;
-    const c = config(async () => { calls++; return new Response(null, { status: 302 }); });
+    const c = config(async () => { calls++; return new Response(null, { status: 302, headers: { Location: "https://other.invalid/" } }); });
     await expect(c.fetchApi("https://other.invalid/")).rejects.toThrow();
     expect(calls).toBe(0);
     await expect(c.fetchApi(origin)).rejects.toThrow();
@@ -55,17 +56,44 @@ describe("pinned SDK transport", () => {
     const controller = new AbortController(); controller.abort();
     await expect(sdkResult(async () => { throw new Error("unreachable"); }, controller.signal)).rejects.toMatchObject({ exitCode: 130 });
   });
+  test("caller cancellation aborts the raw response body", async () => {
+    const controller = new AbortController();
+    const api = new TasksApi(new Configuration(config(async () =>
+      new Response(new ReadableStream<Uint8Array>()))));
+    const page = await api.listWorkspaceTasksRaw({ workspaceId: "w" }, { signal: controller.signal });
+    const result = sdkResult(() => decodeResponse(page.raw, 1000), controller.signal);
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ exitCode: 130 });
+  });
+  test("generated Milestone read preserves the exact identity and revision", async () => {
+    const id = "0198ac5e-f9b7-7000-8000-000000000001";
+    const row = {
+      id, workspace_id: "0198ac5e-f9b7-7000-8000-000000000002",
+      project_id: "0198ac5e-f9b7-7000-8000-000000000003",
+      name: "Prepared", description: null, due_on: null, status: "active",
+      revision: "9223372036854775807", created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z", archived_at: null,
+    };
+    const api = new ProjectsApi(new Configuration(config(async input => {
+      expect(String(input)).toBe(origin + "/api/v1/milestones/" + id);
+      return Response.json(row);
+    })));
+    const page = await api.getMilestoneRaw({ milestoneId: id });
+    expect(await decodeResponse(page.raw, 1000)).toEqual(row);
+  });
   test("explicit key-required replay retains body and key", async () => {
     const seen: unknown[] = [];
     const c = transportConfiguration(sdk, { origin, accessToken: async () => "prepared",
       timeoutMs: 1000, maxAttempts: 2, retryPolicy: () => "key-required",
       fetchApi: async (_url, init) => {
-        seen.push([new Headers(init?.headers).get("Idempotency-Key"), init?.body]);
+        const headers = new Headers(init?.headers);
+        seen.push([headers.get("Idempotency-Key"), headers.get("If-Match"), init?.body]);
         return new Response(null, { status: 503 });
       },
     });
-    await c.fetchApi(origin, { method: "POST", headers: { "Idempotency-Key": "prepared-key-123456789" }, body: "{}" });
-    expect(seen).toEqual([["prepared-key-123456789", "{}"], ["prepared-key-123456789", "{}"]]);
+    const key = "prepared-key-123456789", etag = '"prepared-etag"';
+    await c.fetchApi(origin, { method: "POST", headers: { "Idempotency-Key": key, "If-Match": etag }, body: "{}" });
+    expect(seen).toEqual([[key, etag, "{}"], [key, etag, "{}"]]);
   });
   test("SDK cursors remain opaque and traversal is bounded", async () => {
     const cursors: unknown[] = [];
@@ -86,7 +114,18 @@ test.each([[200,0], [403,3], [409,5], [429,1], [406,2], [415,2], [299,1]])("stre
     program.command("read").action(async () => {
       const refusal = status === 406 ? 'not_acceptable' : status === 415 ? 'unsupported_media_type' : undefined;
       const body = refusal ? JSON.stringify({ status, code: refusal }) : status === 299 ? '{' : '{"revision":"9223372036854775807"}';
-      const result = await decodeResponse(new Response(body, { status }), 1000);
+      const transport = config(async (input, init) => {
+        expect(new URL(String(input)).pathname).toBe("/api/v1/workspaces/w/tasks");
+        if (status === 406) expect(new Headers(init?.headers).get("Accept")).toBe("text/plain");
+        return new Response(body, { status, headers: { "Assign-API-Version": "1" } });
+      });
+      const api = new TasksApi(new Configuration({
+        ...transport, headers: status === 406 ? { Accept: "text/plain" } : undefined,
+      }));
+      const result = await sdkResult(async () => {
+        const page = await api.listWorkspaceTasksRaw({ workspaceId: "w" });
+        return decodeResponse(page.raw, 1000);
+      });
       await writeStdout({ stdin: Readable.from([]), stdout, stderr }, JSON.stringify(result) + "\n");
     });
   });

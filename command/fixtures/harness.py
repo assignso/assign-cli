@@ -15,10 +15,11 @@ from threading import Thread
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parents[1]
 NETWORK_PROBE = """import errno, socket
+denied = (errno.EACCES, errno.EPERM, getattr(errno, "WSAEACCES", errno.EACCES))
 for family, endpoint in [(socket.AF_INET, ('127.0.0.1', 9)), (socket.AF_INET6, ('::1', 9))]:
     with socket.socket(family) as stream:
         stream.settimeout(1)
-        assert stream.connect_ex(endpoint) in (errno.EACCES, errno.EPERM)
+        assert stream.connect_ex(endpoint) in denied
 """
 
 
@@ -51,7 +52,7 @@ def run_case(prefix, binary, fixture, case, paths, home):
     args = [str(binary), "-test.run=^TestCLIRewriteFixture$"] if fixture == "go" else [str(binary), *case["argv"]]
     paths[1].unlink(missing_ok=True)
     process = subprocess.run([*prefix, *args], input=case.get("stdin", ""), capture_output=True,
-                             text=True, env=env, cwd=home, timeout=12)
+                             encoding="utf-8", env=env, cwd=home, timeout=12)
     trace = json.loads(paths[1].read_text()) if paths[1].exists() else None
     return {"argv": case["argv"], "stdin": case.get("stdin", ""), "stdout": process.stdout,
             "stderr": process.stderr, "exit": process.returncode, "requests": trace}
@@ -62,7 +63,7 @@ def check_child_termination(prefix, candidate, paths, home):
     paths[0].write_text(json.dumps({"name": "fixture-child-termination", "argv": argv, "requests": []}))
     ready = Queue(maxsize=1)
     with subprocess.Popen([*prefix, str(candidate), *argv], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True, cwd=home,
+                          stderr=subprocess.DEVNULL, encoding="utf-8", cwd=home,
                           env=fixture_environment(paths, home)) as child:
         reader = Thread(target=lambda: ready.put(child.stdout.readline()), daemon=True)
         reader.start()
@@ -110,8 +111,6 @@ def main():
     else:
         parser.error("a native deny-network wrapper is required")
 
-    subprocess.run([*prefix, sys.executable, "-c", NETWORK_PROBE], check=True, timeout=5,
-                   env={"PATH": os.defpath})
     options.scratch.mkdir(parents=True, exist_ok=True)
     cases = json.loads((HERE / "cases.json").read_text())
     records = []
@@ -125,6 +124,8 @@ def main():
         home = work / "home"
         home.mkdir(mode=0o700)
         paths = (work / "case.json", work / "trace.json")
+        subprocess.run([*prefix, sys.executable, "-c", NETWORK_PROBE], check=True, timeout=5,
+                       env=fixture_environment(paths, home), cwd=home)
         for case in cases:
             paths[0].write_text(json.dumps(case))
             for name, binary in binaries:

@@ -27,7 +27,7 @@ export function configPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, ho
 export function validateHost(raw: string): string {
   let url: URL;
   try {
-    if (!raw.startsWith("https://") || /[\s\\]/.test(raw)) throw new Error();
+    if (!/^https:\/\//i.test(raw) || /[\s\\\x00-\x1f\x7f]/.test(raw)) throw new Error();
     url = new URL(raw);
     if (!url.hostname) throw new Error();
   } catch {
@@ -37,7 +37,11 @@ export function validateHost(raw: string): string {
       url.pathname !== "/" || raw.slice("https://".length).replace(/\/$/, "").includes("/")) {
     throw new CommandFailure("--host must not include credentials, a path, query, or fragment", 2);
   }
-  return url.origin;
+  // Go retains authority spelling in settings, credential scopes and context keys.
+  const authority = raw.slice("https://".length).replace(/\/$/, "");
+  if (/%[0-7][\da-f]/i.test(authority)) throw new CommandFailure("--host must be an absolute HTTPS URL", 2);
+  return "https://" + authority.replace(/%[\da-f]{2}|[^\x00-\x7f]+/gi,
+    part => part.startsWith("%") ? part.toUpperCase() : encodeURIComponent(part));
 }
 
 function checkInfo(info: { isFile(): boolean; mode: number; size: number }) {

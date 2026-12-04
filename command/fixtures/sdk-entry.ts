@@ -8,21 +8,23 @@ import { fixtureToken } from "./transport.ts";
 import { decodeResponse, sdkResult, transportConfiguration } from "../src/transport.ts";
 
 process.exitCode = await runFixture(async (fetchApi, origin, workspaceId, code) => {
-  const api = new TasksApi(new Configuration(transportConfiguration({ createRecoveryFetch }, {
+  const transport = transportConfiguration({ createRecoveryFetch }, {
     origin, accessToken: async () => fixtureToken, fetchApi, timeoutMs: 1000, maxAttempts: 1,
-  })));
+  });
+  const api = new TasksApi(new Configuration({ ...transport, headers: { Accept: "application/json" } }));
+  const page = await sdkResult(() => api.listWorkspaceTasksRaw({
+    workspaceId, code, includeArchived: true, limit: 100, state: ListWorkspaceTasksStateEnum.All,
+  }));
   const malformed = "Task resource representation is incomplete or exceeds its limit";
+  const mediaType = page.raw.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (page.raw.status !== 200 || mediaType !== "application/json") {
+    void page.raw.body?.cancel().catch(() => {});
+    throw new CommandFailure(malformed, 1);
+  }
   try {
-    const page = await sdkResult(() => api.listWorkspaceTasksRaw({
-      workspaceId, code, includeArchived: true, limit: 100, state: ListWorkspaceTasksStateEnum.All,
-    }, { redirect: "error" }));
-    // Keep the canonical wire representation for the fixture's exact decimal
-    // revision assertion. The raw operation still uses the generated SDK route.
+    // Preserve the wire revision until the Task fixture validates the result.
     return await decodeResponse(page.raw, 1024 * 1024);
-  } catch (error) {
-    if (error instanceof CommandFailure && error.exitCode === 3) {
-      throw new CommandFailure("Task resource access denied", 3);
-    }
+  } catch {
     throw new CommandFailure(malformed, 1);
   }
 });

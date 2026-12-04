@@ -1,5 +1,5 @@
 // Compiled adapter integration probe. Never reads or modifies the real vault.
-import { MacOSCredentialStore, nativeMacOSCredentialStore } from "../src/credentials-macos.ts";
+import { createMacOSCredentialStore, MacOSCredentialStore, nativeMacOSCredentialStore } from "../src/credentials-macos.ts";
 import { strict as assert } from "node:assert";
 if (process.platform === "darwin") {
   assert.ok(await nativeMacOSCredentialStore() instanceof MacOSCredentialStore);
@@ -9,9 +9,13 @@ if (process.platform === "darwin") {
   await assert.rejects(nativeMacOSCredentialStore(), { code: "unavailable" });
 }
 let encoded: string | null = null;
-const store = new MacOSCredentialStore({
+const store = createMacOSCredentialStore({
   async get() { return encoded; },
-  async set(key) { assert.equal(key.service, "Assign CLI"); encoded = key.value; },
+  async set(key) {
+    assert.equal(key.service, "Assign CLI");
+    assert.ok(key.value.startsWith("go-keyring-base64:"));
+    encoded = key.value;
+  },
   async delete() { encoded = null; return true; },
 });
 const dummy = { access_token: "prepared-access", refresh_token: "prepared-refresh", expires_at: "2026-11-13T12:00:00Z" };

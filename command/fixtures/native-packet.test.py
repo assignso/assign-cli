@@ -1,7 +1,10 @@
 """Deterministic orchestration checks; no native qualification or provider calls."""
+import errno
 import importlib.util
 import json
 from pathlib import Path
+import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,10 +24,28 @@ class PacketTests(unittest.TestCase):
 
     def test_shims_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
-            shim = Path(temp) / 'vendor.cmd'
-            shim.touch()
-            with self.assertRaises(ValueError):
-                packet.executable(shim)
+            root = Path(temp)
+            with patch.object(sys, 'platform', 'win32'):
+                for name in ('vendor.cmd', 'vendor.BAT', 'vendor'):
+                    with self.subTest(name=name):
+                        shim = root / name
+                        shim.touch()
+                        with self.assertRaises(ValueError):
+                            packet.executable(shim)
+                native = root / 'vendor.exe'
+                native.touch()
+                self.assertEqual(packet.executable(native), native.resolve())
+
+    def test_network_probe_accepts_windows_permission_denial_only(self):
+        with patch.object(errno, 'WSAEACCES', 10013, create=True), patch.object(socket, 'socket') as create:
+            stream = create.return_value.__enter__.return_value
+            stream.connect_ex.side_effect = [10013, 10013]
+            exec(packet.NETWORK_PROBE, {})
+            self.assertEqual([call.args[0] for call in create.call_args_list], [socket.AF_INET, socket.AF_INET6])
+            stream.connect_ex.side_effect = None
+            stream.connect_ex.return_value = errno.ECONNREFUSED
+            with self.assertRaises(AssertionError):
+                exec(packet.NETWORK_PROBE, {})
 
     def test_packet_and_failure_receipts(self):
         for execution, fail, expected in [('native', False, 0), ('emulated', False, 0),
@@ -40,13 +61,22 @@ class PacketTests(unittest.TestCase):
                         '--ordinary', str(binary), '--sdk-fixture', str(binary),
                         '--vault-fixture', str(binary), '--sdk-identity', str(identity),
                         '--scratch', str(root / 'scratch'), '--receipt', str(receipt)]
+                wrapper = root / 'network wrapper.exe'
+                wrapper.touch()
+                prefix = [str(wrapper.resolve()), r'C:\Program Files\fixture policy']
+                if execution == 'emulated':
+                    argv.extend(['--deny-network', json.dumps(prefix)])
                 calls = []
                 def run(command, **kwargs):
                     calls.append((command, kwargs))
                     self.assertNotIn('ASSIGN_TOKEN', kwargs['env'])
                     if fail:
                         raise subprocess.CalledProcessError(1, command)
+                    if execution == 'emulated' and '--candidate-only' not in command:
+                        self.assertEqual(command[:len(prefix)], prefix)
                     if '--candidate-only' in command:
+                        if execution == 'emulated':
+                            self.assertEqual(shlex.split(command[command.index('--deny-network') + 1]), prefix)
                         Path(command[command.index('--receipt') + 1]).write_text(json.dumps(
                             {'network_denied': True, 'cases': [{'case': 'prepared'}]}))
                     if 'version' in command and command[-1] != 'version':

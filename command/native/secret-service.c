@@ -10,6 +10,61 @@ static const SecretSchema schema = {
                  { "username", SECRET_SCHEMA_ATTRIBUTE_STRING }, { NULL, 0 }}
 };
 
+/* libsecret can request interactive approval from CreateItem or Delete. */
+typedef struct { SecretService parent; } AssignSecretService;
+typedef struct { SecretServiceClass parent; } AssignSecretServiceClass;
+G_DEFINE_TYPE(AssignSecretService, assign_secret_service, SECRET_TYPE_SERVICE)
+
+static GVariant *deny_prompt(SecretService *service, SecretPrompt *prompt,
+                             GCancellable *cancellable, const GVariantType *type,
+                             GError **error) {
+  (void)service; (void)prompt; (void)cancellable; (void)type;
+  g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
+                      "Credential store requires interaction");
+  return NULL;
+}
+
+static void deny_prompt_async(SecretService *service, SecretPrompt *prompt,
+                              const GVariantType *type, GCancellable *cancellable,
+                              GAsyncReadyCallback callback, gpointer data) {
+  GTask *task = g_task_new(service, cancellable, callback, data);
+  GError *error = NULL;
+  deny_prompt(service, prompt, cancellable, type, &error);
+  g_task_return_error(task, error);
+  g_object_unref(task);
+}
+
+static GVariant *deny_prompt_finish(SecretService *service, GAsyncResult *result,
+                                    GError **error) {
+  g_return_val_if_fail(g_task_is_valid(result, service), NULL);
+  return g_task_propagate_pointer(G_TASK(result), error);
+}
+
+static void assign_secret_service_class_init(AssignSecretServiceClass *klass) {
+  SecretServiceClass *service = SECRET_SERVICE_CLASS(klass);
+  service->prompt_sync = deny_prompt;
+  service->prompt_async = deny_prompt_async;
+  service->prompt_finish = deny_prompt_finish;
+}
+
+static void assign_secret_service_init(AssignSecretService *service) { (void)service; }
+
+/* Match go-keyring's login collection preference, then use the default alias. */
+static SecretCollection *credential_collection(SecretService *store, GError **error) {
+  const char *login = "/org/freedesktop/secrets/collection/login";
+  GList *collections = secret_service_get_collections(store);
+  SecretCollection *selected = NULL;
+  for (GList *node = collections; node; node = node->next) {
+    if (!strcmp(g_dbus_proxy_get_object_path(G_DBUS_PROXY(node->data)), login)) {
+      selected = g_object_ref(node->data);
+      break;
+    }
+  }
+  g_list_free_full(collections, g_object_unref);
+  if (selected) return selected;
+  return secret_collection_for_alias_sync(store, SECRET_COLLECTION_DEFAULT, SECRET_COLLECTION_NONE, NULL, error);
+}
+
 static int failure(GError *error) {
   if (!error) return 13;
   int code = 13;
@@ -45,11 +100,20 @@ int main(int argc, char **argv) {
   GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &error);
   if (!bus) { int code = failure(error); return code == 12 ? 12 : 10; }
   g_object_unref(bus);
-  SecretService *store = secret_service_get_sync(SECRET_SERVICE_OPEN_SESSION, NULL, &error);
+  SecretService *store = secret_service_open_sync(assign_secret_service_get_type(), NULL,
+                                                  SECRET_SERVICE_OPEN_SESSION | SECRET_SERVICE_LOAD_COLLECTIONS,
+                                                  NULL, &error);
   if (!store) return failure(error);
+  SecretCollection *collection = credential_collection(store, &error);
+  if (!collection) { g_object_unref(store); return failure(error); }
+  if (secret_collection_get_locked(collection)) {
+    g_object_unref(collection);
+    g_object_unref(store);
+    return 11;
+  }
   GHashTable *attributes = secret_attributes_build(&schema, "service", service, "username", username, NULL);
-  /* No UNLOCK or prompt flags: locked records fail instead of invoking a UI. */
-  GList *items = secret_service_search_sync(store, &schema, attributes, SECRET_SEARCH_ALL, NULL, &error);
+  /* No UNLOCK flag: locked records fail without invoking a UI. */
+  GList *items = secret_collection_search_sync(collection, &schema, attributes, SECRET_SEARCH_ALL, NULL, &error);
   int result = 0;
   if (error) { result = failure(error); goto done; }
   for (GList *node = items; node; node = node->next) {
@@ -70,19 +134,16 @@ int main(int argc, char **argv) {
       if (!secret_item_delete_sync(SECRET_ITEM(node->data), NULL, &error)) { result = failure(error); break; }
     }
   } else {
-    SecretCollection *collection = secret_collection_for_alias_sync(store, SECRET_COLLECTION_DEFAULT, SECRET_COLLECTION_NONE, NULL, &error);
-    if (!collection) { result = failure(error); goto done; }
-    if (secret_collection_get_locked(collection)) { result = 11; g_object_unref(collection); goto done; }
     SecretValue *value = secret_value_new(payload, -1, "text/plain");
-    SecretItem *item = secret_item_create_sync(collection, &schema, attributes, "Assign CLI", value, SECRET_ITEM_CREATE_REPLACE, NULL, &error);
+    SecretItem *item = secret_item_create_sync(collection, NULL, attributes, "Assign CLI", value, SECRET_ITEM_CREATE_REPLACE, NULL, &error);
     if (!item) result = failure(error);
     else g_object_unref(item);
     secret_value_unref(value);
-    g_object_unref(collection);
   }
 done:
   g_list_free_full(items, g_object_unref);
   g_hash_table_unref(attributes);
+  g_object_unref(collection);
   g_object_unref(store);
   memset(payload, 0, strlen(payload));
   g_free(payload); g_free(service); g_free(username);

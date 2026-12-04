@@ -28,8 +28,10 @@ const build = Bun.spawnSync([
 ], { stdout: "inherit", stderr: "inherit" });
 process.exitCode = build.exitCode;
 
+// The staged SDK fixture injects credentials and ships no native helper.
+const buildNativeHelper = build.exitCode === 0 && option !== "--sdk-fixture";
 // Linux packages must ship this private executable beside the compiled command.
-if (build.exitCode === 0 && process.platform === "linux") {
+if (buildNativeHelper && process.platform === "linux") {
   const flags = Bun.spawnSync(["pkg-config", "--cflags", "--libs", "libsecret-1"], {stderr: "inherit"});
   if (flags.exitCode !== 0) throw new Error("Linux builds require libsecret-1 development files and pkg-config");
   const native = Bun.spawnSync(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
@@ -38,6 +40,6 @@ if (build.exitCode === 0 && process.platform === "linux") {
   if (native.exitCode !== 0) throw new Error("Linux credential helper compilation failed");
 }
 
-if (build.exitCode === 0 && process.platform === 'win32') {
+if (buildNativeHelper && process.platform === 'win32') {
   await import('./build-windows-helper.ts');
 }

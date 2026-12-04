@@ -58,6 +58,8 @@ def main():
             prefix = json.loads(args.deny_network)
             if not isinstance(prefix, list) or not prefix or not all(isinstance(x, str) for x in prefix):
                 raise ValueError('wrapper must be a nonempty argv array')
+            if not Path(prefix[0]).is_absolute():
+                raise ValueError('wrapper executable path must be absolute')
             prefix[0] = str(executable(prefix[0]))
         elif sys.platform == 'darwin':
             prefix = ['/usr/bin/sandbox-exec', '-p', '(version 1) (allow default) (deny network*)']
@@ -69,7 +71,7 @@ def main():
             env = fixture_environment((home / 'case.json', home / 'trace.json'), home)
             def run(argv):
                 return subprocess.run([*prefix, *map(str, argv)], cwd=home, env=env,
-                                      capture_output=True, text=True, timeout=120, check=True)
+                                      capture_output=True, encoding='utf-8', timeout=120, check=True)
             run([sys.executable, '-c', NETWORK_PROBE])
             receipt['assertions'].append('IPv4 and IPv6 denied')
             for argv in (['version'], ['--help'], ['help', 'task', 'show'], ['completions', 'bash'], ['completion', 'zsh'], ['completion', 'fish']):
@@ -80,7 +82,7 @@ def main():
             # An argv array preserves spaces, quotes, backslashes and Unicode on native Windows.
             title = 'quoted "title" \\ path 日本語'
             quoted = subprocess.run([*prefix, str(binaries['ordinary']), 'version', title],
-                                    cwd=home, env=env, capture_output=True, text=True, timeout=15)
+                                    cwd=home, env=env, capture_output=True, encoding='utf-8', timeout=15)
             expected = 'assign: unknown argument ' + json.dumps(title, ensure_ascii=False) + ' for "assign version"\n'
             if quoted.returncode != 2 or quoted.stdout or quoted.stderr != expected:
                 raise AssertionError('native argv quoting or diagnostic normalization differs')
@@ -94,7 +96,7 @@ def main():
             subprocess.run([sys.executable, str(HERE / 'harness.py'), '--candidate-only',
                             '--candidate', str(binaries['sdk_fixture']), '--scratch', str(home),
                             '--receipt', str(child_receipt), '--deny-network', shlex.join(prefix)],
-                           cwd=home, env=env, capture_output=True, text=True, timeout=180, check=True)
+                           cwd=home, env=env, capture_output=True, encoding='utf-8', timeout=180, check=True)
             commands = json.loads(child_receipt.read_text())
             if not commands['network_denied'] or not commands['cases'] or any('failure' in c for c in commands['cases']):
                 raise AssertionError('SDK/child harness failed')
