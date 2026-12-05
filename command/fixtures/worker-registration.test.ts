@@ -154,7 +154,22 @@ describe("private CLI worker registration binding", () => {
       return Response.json(path.endsWith("/policy") ? current : item);
     });
     expect(await (await client.showCLIWorker({ worker_id })).json()).toEqual(item);
-    const edit = { expected_revision: 1, policy: savedPolicy } satisfies CLIWorkerPolicyUpdateV1;
+    const project_id = "00000000-0000-4000-8000-000000000006";
+    const repository_digest = "ef".repeat(32);
+    const edit = {
+      expected_revision: 1,
+      policy: {
+        ...savedPolicy,
+        grant: {
+          ...savedPolicy.grant,
+          workspace_ids: ["00000000-0000-4000-8000-000000000007"],
+          project_ids: [registration.project_id, project_id],
+          repository_digests: [registration.repository_digest, repository_digest],
+          project_bindings: [{ project_id, repository_digest }],
+        },
+        runner_preferences: { model: "fixture-model" },
+      },
+    } satisfies CLIWorkerPolicyUpdateV1;
     const stale = await client.updateCLIWorkerPolicy({ worker_id, body: edit });
     expect(stale.status).toBe(409);
     expect(stale.headers.get("Content-Type")).toBe("application/problem+json");

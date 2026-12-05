@@ -1,15 +1,15 @@
 {
   "audience": "private-cli",
   "sources": {
-    "assign-core/contracts/api/src/paths/worker-catalog.v1.json": "d68e68b9e089f5ef83207a05b22c38605bf746ddff7fff6c20f1b5a53392ee0c",
+    "assign-core/contracts/api/src/paths/worker-catalog.v1.json": "103fa2e1104660c12144c265b3881717c2ff03e5b83564a06c5367daaf410008",
     "assign-core/internal/cliauth/service.go": "2f7754f1baa8e2b70c7d0567bea87b1ec11515664c12ed685c842a091bbb1f72",
     "assign-core/internal/httpapi/worker_catalog.go": "c82f646e9830d90e1f723a3cb3d8bcca52d0720a416a5db4e36d4c63a00e8282",
-    "assign-core/contracts/api/src/components/shared.yaml": "8c067491c8ca250fab4838030420c7fb5ba62c90b66d70a657c6bd20b65041ac",
-    "openapi-spec/src/components/comments.yaml": "48fe38a850b0426863f43fbed79b02847c1ffe3e1002d52f5f7fa3eaa53a1028",
-    "openapi-spec/src/components/contract.yaml": "fb3db0fdcf3d0a6b85b468dfe3d1aaa6c14efa8454e23f8af755ddc182b9076d",
+    "assign-core/contracts/api/src/components/shared.yaml": "fc8d31c79c5158efb5545de0f25d3cf3b1543cc86abc7558d12acd47e2fd84c4",
+    "openapi-spec/src/components/comments.yaml": "761e6ef0635f86bfcd9ab5973d022a7061f67127d26ae829805c5fa7e95d93d7",
+    "openapi-spec/src/components/contract.yaml": "8a32561e7b3c3ab5911d1748ef9bf645697a63bc0d31e3aae0f5fb6d934ee762",
     "openapi-spec/src/components/errors.yaml": "a76cd3b4110d55c2e4a4321213b65ef329585ae7f6cca04a70ee4445b09f9cda",
-    "openapi-spec/src/components/problems.yaml": "4f8a0ed5c0f3ee614163be1e253b646ad7aebce4fd0994767b23069dd2456108",
-    "openapi-spec/src/components/shared.yaml": "40e527373e2a349131af63fa354442e2afe465622b95ddea2ce01224e390ef99"
+    "openapi-spec/src/components/problems.yaml": "8b656b1443953b3b4c130774f6e39dcab6f8f83ad08e8163ea64ae79f7345d23",
+    "openapi-spec/src/components/shared.yaml": "131543db2fe08e756f3d5a5f82a9b8647d17534b27665ac80b1059c9fb95f678"
   },
   "bearerPrefix": "cli_at_",
   "paths": {
@@ -735,7 +735,8 @@
           },
           "detail": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Human-readable explanation of this occurrence. Use code or type to select recovery logic."
           },
           "instance": {
             "type": "string",
@@ -747,10 +748,12 @@
           },
           "request_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Request correlation ID. Retain it for support along with the Assign-Request-ID response header."
           },
           "retryable": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the error category permits a retry. Honor Retry-After when present and follow the operation's recovery rules for writes with an uncertain outcome."
           },
           "reason": {
             "type": "string",
@@ -762,16 +765,17 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Safe domain metadata, such as affected feature keys or counts. Field violations also appear in errors with a JSON Pointer."
+            "description": "Safe metadata supplied by the operation as string values, such as affected feature keys or counts. The server may omit this object."
           },
           "errors": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FieldError"
-            }
+            },
+            "description": "Input violations when available. Use each entry's pointer or parameter to locate the input to correct. When errors is omitted, check detail and the operation's input rules."
           }
         },
-        "description": "RFC 9457 product errors only, application/problem+json and Cache-Control no-store. instance is an opaque occurrence identifier, never the request URL. Clients preserve unknown extensions and branch on code/type; protocol-native errors are separate."
+        "description": "RFC 9457 product error sent with application/problem+json and Cache-Control no-store. Treat instance as an opaque identifier for this occurrence. Preserve unknown extensions. OAuth and other protocols use their own error formats."
       },
       "FieldError": {
         "type": "object",
@@ -795,19 +799,23 @@
         "properties": {
           "pointer": {
             "type": "string",
-            "pattern": "^(/([^~/]|~[01])*)*$"
+            "pattern": "^(/([^~/]|~[01])*)*$",
+            "description": "JSON Pointer into the request body. An empty string points to the whole body."
           },
           "parameter": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Name of the request parameter as declared by the operation."
           },
           "code": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*$"
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Machine-readable identifier for this input violation."
           },
           "message": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Human-readable guidance for correcting the input."
           }
         }
       },
@@ -836,6 +844,7 @@
         ]
       },
       "UnauthenticatedProblem": {
+        "description": "The operation requires a valid credential. Use the WWW-Authenticate challenge and the operation's credential instructions to obtain or renew one.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -860,6 +869,7 @@
         ]
       },
       "PaymentRequiredProblem": {
+        "description": "The operation requires an entitlement or paid allowance. Resolve the account or Workspace plan requirement before trying again.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -884,6 +894,7 @@
         ]
       },
       "ForbiddenProblem": {
+        "description": "The authenticated caller lacks authority for this action. Check the credential scope and the caller's current role and resource access.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -908,6 +919,7 @@
         ]
       },
       "NotFoundProblem": {
+        "description": "The resource is absent or its existence is protected from this caller. Check the identifier and current Workspace access.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -932,6 +944,7 @@
         ]
       },
       "MethodNotAllowedProblem": {
+        "description": "The route does not support the requested HTTP method. Check the Allow header and use the method documented for the intended operation.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -956,6 +969,7 @@
         ]
       },
       "NotAcceptableProblem": {
+        "description": "The response representation or content encoding is unavailable for the request. Use the operation's supported format selectors and Accept or Accept-Encoding values.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1004,6 +1018,7 @@
         ]
       },
       "IdempotencyKeyConflictProblem": {
+        "description": "The key conflicts with a retained request or its original result cannot safely be recovered. Resolve the original request's outcome before deciding whether to submit a new intent with a new key.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1028,6 +1043,7 @@
         ]
       },
       "OperationInProgressProblem": {
+        "description": "A matching request with the same idempotency key is still in progress. Follow the operation's recovery instructions or retry the original request unchanged within its retry window. Honor Retry-After when present.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1052,6 +1068,7 @@
         ]
       },
       "GoneProblem": {
+        "description": "The requested resource or capability has expired or been removed. Use the operation's documented renewal or replacement flow where available.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1076,6 +1093,7 @@
         ]
       },
       "PreconditionFailedProblem": {
+        "description": "A supplied write condition did not hold. Read the current resource and reconcile the intended change before preparing a new conditional request.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1124,6 +1142,7 @@
         ]
       },
       "UnsupportedMediaTypeProblem": {
+        "description": "The request body uses an unsupported media type or content coding. Send the Content-Type and request coding the operation accepts.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1172,6 +1191,7 @@
         ]
       },
       "LockedProblem": {
+        "description": "A lifecycle lock prevents the action. Check the operation's reason and resolve the lock through its documented workflow before trying again.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1196,6 +1216,7 @@
         ]
       },
       "PreconditionRequiredProblem": {
+        "description": "The operation requires a write condition that the request omitted. Follow the operation's instructions to obtain the required validator and supply the documented conditional header.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1220,6 +1241,7 @@
         ]
       },
       "RateLimitedProblem": {
+        "description": "The request exceeded an applicable rate budget. Wait at least as long as Retry-After indicates, within your retry budget.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1244,6 +1266,7 @@
         ]
       },
       "InternalErrorProblem": {
+        "description": "An unexpected server error occurred. Keep the request ID for support and check the operation's recovery instructions before resubmitting a write.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1268,6 +1291,7 @@
         ]
       },
       "NotImplementedProblem": {
+        "description": "The responding service does not implement the requested capability. Check the operation's availability and supported inputs before trying again.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1316,6 +1340,7 @@
         ]
       },
       "ServiceUnavailableProblem": {
+        "description": "The service is temporarily unavailable. When the operation permits a retry, honor Retry-After within your retry budget.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1340,6 +1365,7 @@
         ]
       },
       "GatewayTimeoutProblem": {
+        "description": "The request timed out while waiting for a result. The outcome of a write may be unknown. Follow the operation's recovery instructions before resubmitting it.",
         "allOf": [
           {
             "$ref": "#/components/schemas/ProblemDetails"
@@ -1533,6 +1559,9 @@
           },
           "native": {
             "$ref": "#/components/schemas/CLIWorkerNativePolicyV1"
+          },
+          "runner_preferences": {
+            "$ref": "#/components/schemas/CLIWorkerRunnerPreferencesV1"
           }
         }
       },
@@ -1602,6 +1631,33 @@
           },
           "allow_assign_to_self": {
             "type": "boolean"
+          },
+          "project_bindings": {
+            "type": "array",
+            "maxItems": 31,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/CLIWorkerProjectBindingV1"
+            },
+            "description": "Exactly one binding for each additionally granted Project. The initial Project uses its enrolled digest. Each pair must match the Project and repository allowlists."
+          }
+        }
+      },
+      "CLIWorkerProjectBindingV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project_id",
+          "repository_digest"
+        ],
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repository_digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
           }
         }
       },
@@ -1658,6 +1714,28 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 1
+          }
+        }
+      },
+      "CLIWorkerRunnerPreferencesV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Safe runner identifiers. Omitted values inherit native defaults. An empty object clears saved overrides in a policy edit.",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9._-]{0,127})?$"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9._-]{0,127})?$"
+          },
+          "effort": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9._-]{0,127})?$"
           }
         }
       },

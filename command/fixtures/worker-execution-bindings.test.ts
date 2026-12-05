@@ -41,6 +41,8 @@ test("projects the 29 Core operations and keeps the current-human Next route out
 
 test("device connection and policy acknowledgment preserve exact int64 JSON and return Core conflicts", async () => {
   const calls: string[] = [];
+  const project_bindings = [{ project_id: id(20), repository_digest: "cd".repeat(32) }];
+  const runner_preferences = { model: "fixture-model", effort: "high" };
   const conflict = {
     type: "https://docs.assign.so/errors/conflict", title: "Resource conflict", status: 409,
     reason: "worker_connection_stale", detail: "The connection is offline or its epoch has changed.",
@@ -59,13 +61,15 @@ test("device connection and policy acknowledgment preserve exact int64 JSON and 
     if (path.endsWith("/close")) return Response.json({}, { status: 429, headers: { "Retry-After": "1" } });
     if (path.endsWith("/policy-acknowledgment")) {
       expect(String(init?.body)).toContain(`"revision":${revision}`);
+      expect(JSON.parse(String(init?.body)).project_bindings).toEqual(project_bindings);
+      expect(JSON.parse(String(init?.body)).runner_preferences).toEqual(runner_preferences);
       return new Response(`{"applied_revision":${revision},"connection_epoch":${revision}}`);
     }
     return new Response(`{"epoch":${revision},"expires_at":"2026-11-13T18:00:00Z","heartbeat_seconds":30}`);
   });
   const acknowledgment = {
     ...fence, revision, schema_version: 1, repository_digest: "ab".repeat(32),
-    runner_version: "1.0.0", capability_verified: true, local_consent: true,
+    runner_version: "1.0.0", capability_verified: true, local_consent: true, project_bindings, runner_preferences,
   } satisfies CLIWorkerPolicyAcknowledgmentV1;
   const lease = await decodeStartCLIWorkerConnection(await client.startCLIWorkerConnection({ ...subject, body: fence }), 1024);
   expect(lease.epoch).toBe(revision);

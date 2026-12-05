@@ -70,6 +70,12 @@ to the caller. Preserve the original enrollment/profile intents for receipt
 reconciliation and use the saved revision for each new policy edit. Core owns
 authorization, schema validation and the owner quota.
 
+The policy grant pairs additional Projects with opaque repository digests.
+Use the same worker ID and expected saved revision for binding and revocation.
+Safe runner preferences and additional bindings become eligible after device
+acknowledgment of the exact saved configuration. Until this contract is
+available on the server, the bindings and preferences may be absent.
+
 Run these commands in `command/` with Bun 1.4.3:
 
 ```sh
@@ -329,6 +335,9 @@ response, including Problem Details and Retry-After. Connection and delegation
 models use `bigint` for Core's JSON int64 fields. Use the generated
 `decode…` functions with a caller-owned byte limit for those success responses.
 Claim, ready-feed and run-inspection decimal strings retain their wire spelling.
+The ready feed carries the applied repository digest with each Task Project
+on servers that support multi-Project workers. The checkout must match that
+binding on the device.
 
 The `operations.ts` adapter maps HTTP and transport
 failures to CLI exit statuses and carries the original operation ID through

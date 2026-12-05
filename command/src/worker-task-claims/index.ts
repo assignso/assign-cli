@@ -5,7 +5,7 @@ import { decodeWorkerInt64Response, encodeWorkerJSON } from "./int64.ts";
 
 export const workerTaskClaimsIdentity = {
   audience: "private-cli",
-  projectionSHA256: "b173a98b762fb93f1b713c4013cf211009d7ffa9e8e0ce202a27cec21fbc350f",
+  projectionSHA256: "0fc3332e21bc1dfa0a8e7aa22deed9b2bd3d5cf772bca380e612940f24120adb",
   generatorSHA256: "53c2d3cf9bddd820347a433b4208cd70b5512b57f5c2d8dc045f28ab8311f3ce",
 } as const;
 
@@ -319,6 +319,17 @@ export type CLIWorkerPolicyAcknowledgmentV1 = {
   runner_version: string;
   capability_verified: boolean;
   local_consent: boolean;
+  project_bindings?: Array<CLIWorkerProjectBindingV1>;
+  runner_preferences?: CLIWorkerRunnerPreferencesV1;
+};
+export type CLIWorkerProjectBindingV1 = {
+  project_id: string;
+  repository_digest: string;
+};
+export type CLIWorkerRunnerPreferencesV1 = {
+  provider?: string;
+  model?: string;
+  effort?: string;
 };
 export type CLIWorkerDelegationV1 = {
   id: string;
@@ -360,6 +371,7 @@ export type CLIWorkerReadyDelegationV1 = {
   assign_to_self: boolean;
   revision: string;
   state: "queued";
+  repository_digest?: string;
 };
 export type CLITaskWorkerRunV1Page = {
   data: Array<CLITaskWorkerRunV1>;

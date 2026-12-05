@@ -4,7 +4,7 @@ import type { WorkerTransport } from "./request.ts";
 
 export const workerRegistrationIdentity = {
   audience: "private-cli",
-  projectionSHA256: "73e40ebf840ede33d8d3de72c1cb165259f62bf8e83b22192fa1ef4a4ae3a748",
+  projectionSHA256: "706ef7532854dbbeb0b80f05654109a2730d4e5c737815ffe72fc6d1c0ea4c94",
   generatorSHA256: "53c2d3cf9bddd820347a433b4208cd70b5512b57f5c2d8dc045f28ab8311f3ce",
 } as const;
 
@@ -211,6 +211,7 @@ export type CLIWorkerPolicyV1 = {
   schema_version: number;
   grant: CLIWorkerGrantV1;
   native: CLIWorkerNativePolicyV1;
+  runner_preferences?: CLIWorkerRunnerPreferencesV1;
 };
 export type CLIWorkerGrantV1 = {
   workspace_ids: Array<string>;
@@ -219,6 +220,11 @@ export type CLIWorkerGrantV1 = {
   task_ids: Array<string>;
   operations: Array<"context" | "read" | "comment" | "progress" | "artifact" | "finalize">;
   allow_assign_to_self: boolean;
+  project_bindings?: Array<CLIWorkerProjectBindingV1>;
+};
+export type CLIWorkerProjectBindingV1 = {
+  project_id: string;
+  repository_digest: string;
 };
 export type CLIWorkerNativePolicyV1 = {
   local_scope_ids: Array<string>;
@@ -229,6 +235,11 @@ export type CLIWorkerNativePolicyV1 = {
   elapsed_seconds: number;
   output_bytes: number;
   concurrency: number;
+};
+export type CLIWorkerRunnerPreferencesV1 = {
+  provider?: string;
+  model?: string;
+  effort?: string;
 };
 export type CLIWorkerPolicyConflictV1 = {
   type: string;
